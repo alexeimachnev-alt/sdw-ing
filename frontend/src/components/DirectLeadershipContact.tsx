@@ -7,13 +7,30 @@ type Recipient = 'cto' | 'ceo';
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
+function readTelegramInitData(): string {
+  if (typeof window === 'undefined') return '';
+  return window.Telegram?.WebApp?.initData?.trim() || '';
+}
+
+function openTelegramUrl(url: string): void {
+  if (!url) return;
+  const tg = window.Telegram?.WebApp;
+  try {
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(url);
+      return;
+    }
+    tg?.openLink?.(url);
+  } catch {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
 interface DirectLeadershipContactProps {
-  /** Необязательно: по умолчанию из useTelegram() */
   initData?: string;
   onHapticImpact: (style?: 'light' | 'medium' | 'heavy') => void;
   onHapticSuccess: () => void;
   onToast: (message: string) => void;
-  /** Необязательно: по умолчанию из useTelegram() */
   openTelegramLink?: (url: string) => void;
 }
 
@@ -47,9 +64,9 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
   onToast,
   openTelegramLink: openTelegramLinkProp,
 }) => {
-  const { initData: initDataFromHook, openTelegramLink: openLinkFromHook } = useTelegram();
-  const initData = initDataProp || initDataFromHook;
-  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook;
+  const { openTelegramLink: openLinkFromHook } = useTelegram();
+  const initData = initDataProp || readTelegramInitData();
+  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook ?? openTelegramUrl;
 
   const [loadingId, setLoadingId] = useState<Recipient | null>(null);
 
