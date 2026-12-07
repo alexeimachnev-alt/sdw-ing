@@ -267,7 +267,10 @@ def create_http_app(bot: Bot) -> web.Application:
 
         if not ok:
             status = 403 if detail == "Invalid initData" else 503 if "not configured" in detail else 400
-            return web.json_response({"error": detail}, status=status)
+            payload_out: dict[str, Any] = {"error": detail, "ok": False}
+            if body.get("botUrl"):
+                payload_out["botUrl"] = body["botUrl"]
+            return web.json_response(payload_out, status=status)
         return web.json_response({"ok": True, **body})
 
     app.router.add_post("/api/lead", receive_lead)

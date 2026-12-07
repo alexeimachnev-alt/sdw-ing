@@ -84,10 +84,13 @@ def get_runtime_stats() -> dict[str, int]:
 
 
 async def _increment_room_opens(bot: Bot) -> None:
-    data = load_rooms()
-    meta = data.setdefault("meta", {})
-    meta["client_room_opens"] = int(meta.get("client_room_opens", 0)) + 1
-    await commit_rooms(bot, data)
+    try:
+        data = load_rooms()
+        meta = data.setdefault("meta", {})
+        meta["client_room_opens"] = int(meta.get("client_room_opens", 0)) + 1
+        await commit_rooms(bot, data)
+    except Exception as exc:
+        logger.warning("increment room opens failed: %s", exc)
 
 
 async def _patch_room(bot: Bot, user_id: int, **fields: Any) -> None:
@@ -252,7 +255,10 @@ async def ensure_client_room(
     )
     if uname:
         intro += f"\n✈️ Открыть профиль: @{html.escape(str(uname))}"
-    await bot.send_message(chat_id=forum_id, message_thread_id=thread_id, text=intro)
+    try:
+        await bot.send_message(chat_id=forum_id, message_thread_id=thread_id, text=intro)
+    except Exception as exc:
+        logger.warning("Forum intro message failed uid=%s: %s", uid, exc)
     logger.info("Created client room uid=%s thread=%s", uid, thread_id)
     return room
 
@@ -305,10 +311,20 @@ async def api_open_room(bot: Bot, bot_token: str, payload: dict[str, Any]) -> tu
     lane = str(payload.get("lane") or "cto").lower()
     if lane not in LANE_TITLES:
         lane = "cto"
-    room = await ensure_client_room(bot, user, lane)
+
+    link = bot_chat_url(username)
+    if not link or link == "https://t.me/":
+        return False, "BOT_USERNAME not configured", {}
+
+    try:
+        room = await ensure_client_room(bot, user, lane)
+    except Exception as exc:
+        logger.exception("ensure_client_room failed uid=%s: %s", user.get("id"), exc)
+        return False, "Room setup failed", {"botUrl": link}
+
     await _increment_room_opens(bot)
     await notify_client_channel_ready(bot, room.user_id, room)
-    link = bot_chat_url(username)
+
     status = str(load_rooms()["rooms"].get(str(room.user_id), {}).get("status") or "open")
     return True, "ok", {"botUrl": link, "threadId": room.thread_id, "status": status}
 

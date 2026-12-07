@@ -251,7 +251,10 @@ async def commit_rooms(bot: Bot | None, data: dict[str, Any]) -> None:
         _write_disk(data)
         _set_cache(data)
         if bot is not None:
-            await sync_backup_to_telegram(bot, data)
-            data.setdefault("meta", {})["backup_message_id"] = _backup_message_id
-            _write_disk(data)
-            _set_cache(data)
+            try:
+                await sync_backup_to_telegram(bot, data)
+                data.setdefault("meta", {})["backup_message_id"] = _backup_message_id
+                _write_disk(data)
+                _set_cache(data)
+            except Exception as exc:
+                logger.warning("Telegram backup sync failed (rooms saved locally): %s", exc)

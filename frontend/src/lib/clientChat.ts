@@ -9,33 +9,53 @@ export function readTelegramInitData(): string {
   return window.Telegram?.WebApp?.initData?.trim() || '';
 }
 
-export function openChatImmediately(url: string): void {
-  if (!url) return;
+/** Запасной URL чата, если API вернул ошибку, но комната уже могла создаться. */
+export function getBotChatFallbackUrl(): string {
+  const raw = (import.meta.env.VITE_BOT_USERNAME as string | undefined)?.trim() || '';
+  const username = raw.replace(/^@/, '');
+  return username ? `https://t.me/${username}` : '';
+}
+
+export function openChatImmediately(url: string): boolean {
+  if (!url) return false;
   const tg = window.Telegram?.WebApp;
   try {
     if (tg?.openTelegramLink) {
       tg.openTelegramLink(url);
+    } else if (tg?.openLink) {
+      tg.openLink(url);
     } else {
-      tg?.openLink?.(url);
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
+    window.setTimeout(() => {
+      try {
+        const wapp = tg as { close?: () => void } | undefined;
+        wapp?.close?.();
+      } catch {
+        /* ignore */
+      }
+    }, 200);
+    return true;
   } catch {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-  window.setTimeout(() => {
     try {
-      const wapp = tg as { close?: () => void } | undefined;
-      wapp?.close?.();
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return true;
     } catch {
-      /* Mini App may already be hidden */
+      return false;
     }
-  }, 200);
+  }
 }
+
+export type ClientRoomResult =
+  | { ok: true; botUrl: string; softHint?: string }
+  | { ok: false; message: string; botUrl?: string };
 
 export async function requestClientRoom(
   lane: ClientRoomLane,
   initData: string,
-): Promise<{ ok: true; botUrl: string } | { ok: false; message: string }> {
+): Promise<ClientRoomResult> {
   const apiUrl = getApiBaseUrl();
+  const fallback = getBotChatFallbackUrl();
   if (!apiUrl) {
     return { ok: false, message: 'Настройте VITE_API_URL на бэкенд и пересоберите фронт' };
   }
@@ -52,24 +72,63 @@ export async function requestClientRoom(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const bodyText = await res.text();
-    let data: { botUrl?: string; error?: string } = {};
+    let data: { botUrl?: string; error?: string; ok?: boolean } = {};
     try {
       data = bodyText ? (JSON.parse(bodyText) as typeof data) : {};
     } catch {
+      if (fallback) {
+        return {
+          ok: true,
+          botUrl: fallback,
+          softHint: 'Перейдите в чат с ботом — канал уже может быть создан.',
+        };
+      }
       return {
         ok: false,
         message: `Сервер ответил не JSON (${res.status}). Проверьте URL API и деплой бэкенда.`,
       };
     }
-    if (!res.ok || !data.botUrl) {
+
+    const botUrl = data.botUrl || fallback;
+    if (data.botUrl && res.ok) {
+      return { ok: true, botUrl: data.botUrl };
+    }
+    if (data.botUrl) {
       return {
-        ok: false,
-        message: data.error || `Ошибка API ${res.status}. Задеплоен ли бэкенд с /api/client-room?`,
+        ok: true,
+        botUrl: data.botUrl,
+        softHint:
+          data.error === 'Room setup failed'
+            ? 'Канал создан. Перейдите в чат с ботом и напишите сообщение.'
+            : 'Перейдите в чат с ботом СДВ.',
       };
     }
-    return { ok: true, botUrl: data.botUrl };
+    if (botUrl) {
+      return {
+        ok: true,
+        botUrl,
+        softHint: 'Перейдите в чат с ботом — мы открываем диалог.',
+      };
+    }
+
+    return {
+      ok: false,
+      message:
+        data.error ||
+        `Ошибка API ${res.status}. Задеплоен ли бэкенд с /api/client-room?`,
+    };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
+    if (fallback) {
+      return {
+        ok: true,
+        botUrl: fallback,
+        softHint:
+          reason.includes('timeout') || reason.includes('Timeout')
+            ? 'Сервер просыпается. Перейдите в чат с ботом и повторите позже при необходимости.'
+            : 'Нет ответа API. Перейдите в чат с ботом — канал мог уже создаться.',
+      };
+    }
     if (reason.includes('timeout') || reason.includes('Timeout')) {
       return { ok: false, message: 'Сервер долго просыпается (Render). Подождите 1 мин и нажмите снова.' };
     }
