@@ -1,6 +1,7 @@
 import { useEffect, useCallback } from 'react';
 
 interface TelegramWebApp {
+  initData?: string;
   ready: () => void;
   expand: () => void;
   setHeaderColor: (color: string) => void;
