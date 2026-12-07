@@ -148,6 +148,23 @@ export interface PortfolioProject {
   accentType: 'timber' | 'monolith' | 'fachwerk' | 'spa' | 'restaurant';
 }
 
+/** Групповые чаты (не личка): invite https://t.me/+HASH или публичный @username */
+export const LEADERSHIP_GROUP_CHATS = {
+  /** Если задан — обе карточки открывают один супергрупповой чат */
+  shared: (import.meta.env.VITE_TG_GROUP_LEADERSHIP as string | undefined)?.trim() || '',
+  cto:
+    (import.meta.env.VITE_TG_GROUP_CTO as string | undefined)?.trim() ||
+    'https://t.me/+SdVReplaceTechGroup',
+  ceo:
+    (import.meta.env.VITE_TG_GROUP_CEO as string | undefined)?.trim() ||
+    'https://t.me/+SdVReplaceCeoGroup',
+};
+
+export function leadershipChatUrl(role: 'cto' | 'ceo'): string {
+  if (LEADERSHIP_GROUP_CHATS.shared) return LEADERSHIP_GROUP_CHATS.shared;
+  return role === 'cto' ? LEADERSHIP_GROUP_CHATS.cto : LEADERSHIP_GROUP_CHATS.ceo;
+}
+
 export const BRAND = {
   name: 'СДВ Инжиниринг',
   domain: 'сдв.москва',
