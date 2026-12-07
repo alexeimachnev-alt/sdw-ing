@@ -38,7 +38,9 @@ declare global {
   }
 }
 
-const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+import { getApiBaseUrl } from '../lib/apiUrl';
+
+const API_URL = getApiBaseUrl();
 
 export function useTelegram() {
   const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;

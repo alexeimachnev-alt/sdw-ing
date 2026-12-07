@@ -57,13 +57,11 @@ const SERVICE_ICONS: Record<ServiceItem['icon'], React.ComponentType<{ className
 
 export default function App() {
   const {
-    initData,
     userName,
     hapticImpact,
     hapticSuccess,
     hapticSelection,
     sendLeadData,
-    openTelegramLink,
     useBackButton,
   } = useTelegram();
 
@@ -816,11 +814,9 @@ export default function App() {
               </section>
 
               <DirectLeadershipContact
-                initData={initData}
                 onHapticImpact={hapticImpact}
                 onHapticSuccess={hapticSuccess}
                 onToast={showToast}
-                openTelegramLink={openTelegramLink}
               />
 
               <footer className="text-center space-y-2 pt-2 pb-4">

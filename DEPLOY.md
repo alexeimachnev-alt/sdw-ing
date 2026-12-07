@@ -59,7 +59,7 @@ git push origin main
 
 | Переменная | Назначение |
 |------------|------------|
-| `VITE_API_URL` | URL бэкенда без `/` в конце |
+| `VITE_API_URL` | **Полный** URL **бэкенда**: `https://имя-api.onrender.com` (не фронт!) После смены — **пересборка** фронта. |
 
 **Build:** `npm ci && npm run build` · **Publish:** `dist`
 

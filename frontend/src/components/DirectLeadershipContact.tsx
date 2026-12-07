@@ -1,17 +1,39 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Cpu, Briefcase, Users, ExternalLink, Loader2 } from 'lucide-react';
+import { useTelegram } from '../hooks/useTelegram';
+import { getApiBaseUrl } from '../lib/apiUrl';
 
 type Recipient = 'cto' | 'ceo';
 
-const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_URL = getApiBaseUrl();
+const REQUEST_TIMEOUT_MS = 90_000;
+
+function readTelegramInitData(): string {
+  if (typeof window === 'undefined') return '';
+  return window.Telegram?.WebApp?.initData?.trim() || '';
+}
+
+function openTelegramUrl(url: string): void {
+  if (!url) return;
+  const tg = window.Telegram?.WebApp;
+  try {
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(url);
+      return;
+    }
+    tg?.openLink?.(url);
+  } catch {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
 
 interface DirectLeadershipContactProps {
   initData?: string;
   onHapticImpact: (style?: 'light' | 'medium' | 'heavy') => void;
   onHapticSuccess: () => void;
   onToast: (message: string) => void;
-  openTelegramLink: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
 }
 
 const CARDS: {
@@ -38,12 +60,16 @@ const CARDS: {
 ];
 
 export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = ({
-  initData,
+  initData: initDataProp,
   onHapticImpact,
   onHapticSuccess,
   onToast,
-  openTelegramLink,
+  openTelegramLink: openTelegramLinkProp,
 }) => {
+  const { openTelegramLink: openLinkFromHook } = useTelegram();
+  const initData = initDataProp || readTelegramInitData();
+  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook ?? openTelegramUrl;
+
   const [loadingId, setLoadingId] = useState<Recipient | null>(null);
 
   const openPersonalRoom = async (role: Recipient) => {
@@ -60,23 +86,41 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
 
     onHapticImpact('medium');
     setLoadingId(role);
+    const target = `${API_URL}/api/client-room`;
+
     try {
-      const res = await fetch(`${API_URL}/api/client-room`, {
+      const res = await fetch(target, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ initData, lane: role }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      const data = (await res.json()) as { botUrl?: string; error?: string };
+      const bodyText = await res.text();
+      let data: { botUrl?: string; error?: string } = {};
+      try {
+        data = bodyText ? (JSON.parse(bodyText) as typeof data) : {};
+      } catch {
+        onHapticImpact('heavy');
+        onToast(
+          `Сервер ответил не JSON (${res.status}). Проверьте URL API и деплой бэкенда.`,
+        );
+        return;
+      }
       if (!res.ok || !data.botUrl) {
         onHapticImpact('heavy');
-        onToast(data.error || 'Не удалось создать персональный чат');
+        onToast(data.error || `Ошибка API ${res.status}. Задеплоен ли бэкенд с /api/client-room?`);
         return;
       }
       onHapticSuccess();
       openTelegramLink(data.botUrl);
-    } catch {
+    } catch (err) {
       onHapticImpact('heavy');
-      onToast('Нет связи с сервером СДВ');
+      const reason = err instanceof Error ? err.message : String(err);
+      if (reason.includes('timeout') || reason.includes('Timeout')) {
+        onToast('Сервер долго просыпается (Render). Подождите 1 мин и нажмите снова.');
+      } else {
+        onToast(`Нет связи с API: ${API_URL}. ${reason}`);
+      }
     } finally {
       setLoadingId(null);
     }
