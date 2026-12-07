@@ -7,3 +7,5 @@ frontend/.env
 __pycache__/
 *.pyc
 .venv/
+backend/client_rooms.json
+backend/client_rooms_backup.json

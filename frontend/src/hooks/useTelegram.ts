@@ -8,6 +8,7 @@ interface TelegramWebApp {
   setBackgroundColor: (color: string) => void;
   sendData: (data: string) => void;
   openLink: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
   initDataUnsafe?: {
     user?: {
       id: number;
@@ -113,6 +114,22 @@ export function useTelegram() {
     [tg, user]
   );
 
+  const openTelegramLink = useCallback(
+    (url: string) => {
+      if (!url) return;
+      try {
+        if (tg?.openTelegramLink) {
+          tg.openTelegramLink(url);
+          return;
+        }
+        tg?.openLink?.(url);
+      } catch {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    },
+    [tg],
+  );
+
   const useBackButton = (isVisible: boolean, onBack: () => void) => {
     useEffect(() => {
       if (!tg?.BackButton) return;
@@ -130,12 +147,14 @@ export function useTelegram() {
 
   return {
     tg,
+    initData: tg?.initData ?? '',
     user,
     userName,
     hapticImpact,
     hapticSuccess,
     hapticSelection,
     sendLeadData,
+    openTelegramLink,
     useBackButton,
   };
 }

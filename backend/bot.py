@@ -20,6 +20,8 @@ from aiogram.types import (
 )
 from dotenv import load_dotenv
 
+from client_chat_handlers import client_router
+from client_rooms import api_open_room, bootstrap_rooms_store, welcome_personal_chat
 from direct_message import send_direct_message
 
 load_dotenv()
@@ -131,6 +133,17 @@ async def broadcast_lead(bot: Bot, text: str) -> None:
 
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
+    if message.from_user and message.text:
+        parts = message.text.split(maxsplit=1)
+        if len(parts) > 1 and parts[1].startswith("room_"):
+            try:
+                uid = int(parts[1].replace("room_", "", 1))
+            except ValueError:
+                uid = 0
+            if uid == message.from_user.id:
+                await welcome_personal_chat(message.bot, message, uid)
+                return
+
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             [
@@ -229,8 +242,26 @@ def create_http_app(bot: Bot) -> web.Application:
             return web.json_response({"error": detail}, status=status)
         return web.json_response({"ok": True})
 
+    async def receive_client_room(request: web.Request) -> web.Response:
+        try:
+            payload = await request.json()
+        except Exception:
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+
+        try:
+            ok, detail, body = await api_open_room(bot, BOT_TOKEN, payload)
+        except Exception as exc:
+            logger.exception("client-room failed: %s", exc)
+            return web.json_response({"error": "Room setup failed"}, status=500)
+
+        if not ok:
+            status = 403 if detail == "Invalid initData" else 503 if "not configured" in detail else 400
+            return web.json_response({"error": detail}, status=status)
+        return web.json_response({"ok": True, **body})
+
     app.router.add_post("/api/lead", receive_lead)
     app.router.add_post("/api/direct-message", receive_direct_message)
+    app.router.add_post("/api/client-room", receive_client_room)
     return app
 
 
@@ -255,6 +286,10 @@ async def keep_alive_loop() -> None:
 
 async def on_startup(bot: Bot) -> None:
     logger.info("Lead recipients configured: %s", RECIPIENT_IDS)
+    try:
+        await bootstrap_rooms_store(bot)
+    except Exception as exc:
+        logger.exception("Rooms store bootstrap failed: %s", exc)
     try:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
@@ -292,6 +327,7 @@ async def main() -> None:
     )
     dp = Dispatcher()
     dp.include_router(router)
+    dp.include_router(client_router)
     dp.startup.register(on_startup)
 
     http_app = create_http_app(bot)

@@ -4,8 +4,8 @@
 
 ```bash
 cd sdw-ing
-git add backend frontend README.md DEPLOY.md .gitignore scripts
-git commit -m "Прямая связь с руководством + /api/direct-message"
+git add backend frontend README.md DEPLOY.md .gitignore render.yaml scripts
+git commit -m "Персистентность client_rooms: бэкап в Telegram + восстановление из топика"
 git push origin main
 ```
 
@@ -27,26 +27,47 @@ git push origin main
 | `WEBAPP_URL` | HTTPS URL Mini App (без `/` в конце) |
 | `RENDER_EXTERNAL_URL` | Публичный URL этого сервиса |
 | `ADMIN_CHAT_ID` | Заявки с `/api/lead` |
-| `CTO_CHAT_ID` | 551209811 |
-| `CEO_CHAT_ID` | 447208738 |
+| `CTO_CHAT_ID` | 551209811 (для `/api/direct-message`) |
+| `CEO_CHAT_ID` | 447208738 (для `/api/direct-message`) |
+| `STAFF_FORUM_CHAT_ID` | ID закрытой **форум**-группы staff |
+| `BOT_USERNAME` | username бота без `@` |
+| `CLIENT_ROOMS_DB` | опционально, по умолчанию `client_rooms.json` |
 | `PORT` | 8080 (Render подставит сам) |
 
-После push в `main` → **Manual Deploy** или авто-деплой.
+### Форум-группа и права бота
+
+1. Супергруппа с включёнными **Темами (Forum)**.
+2. Бот — **администратор** с правами:
+   - **Отправка сообщений**
+   - **Управление темами** (Manage Topics)
+   - **Закрепление сообщений** (Pin Messages)
+   - **Удаление сообщений** (рекомендуется — ротация старого файла бэкапа)
+3. `STAFF_FORUM_CHAT_ID` = `-100…` (ID группы).
+4. После первого создания комнаты клиента в **General** появится (и закрепится) документ `client_rooms_backup.json` с подписью `#SDW_ROOMS_DB` — **не удалять и не откреплять**.
+
+### Персистентность без Persistent Disk
+
+- Каждое создание/обновление комнаты → запись в `client_rooms.json` + обновление закреплённого JSON в General (`edit_message_media` или новый файл).
+- При **каждом старте** бота → `get_chat`: если в `pinned_message` есть бэкап, он скачивается и сливается с локальным файлом.
+- Резерв: ответ в ветке с `[telegram_user_id]` в названии восстанавливает привязку.
+
+После push в `main` → **Manual Deploy**.
 
 Проверка: `GET https://ВАШ-БЭКЕНД/health`
 
-## 3. Фронт (GitHub Pages или Render Static)
+## 3. Фронт (Render Static)
 
-```bash
-export VITE_API_URL=https://ВАШ-БЭКЕНД.onrender.com
-cd frontend && npm ci && npm run build
-```
+| Переменная | Назначение |
+|------------|------------|
+| `VITE_API_URL` | URL бэкенда без `/` в конце |
 
-Загрузите содержимое `frontend/dist/` на хостинг статики.  
-Или: `./scripts/deploy-github-pages.sh` (нужен `git push` в `gh-pages`).
+**Build:** `npm ci && npm run build` · **Publish:** `dist`
 
-В **BotFather** → Web App URL = тот же, что `WEBAPP_URL`.
+В **BotFather** → Web App URL = `WEBAPP_URL`.
 
 ## 4. Проверка фичи
 
-Telegram → бот → Mini App → **О СДВ** → **Прямая связь с руководством** → отправка теста.
+1. Mini App → **О СДВ** → персональный чат → сообщение клиента → ветка в форуме.
+2. Ответ в ветке → ЛС клиента.
+3. **Manual Deploy** бэкенда → повторить ответ в **старой** ветке без повторного нажатия в Mini App (привязка должна сохраниться).
+4. В General — закреплённый `client_rooms_backup.json` с `#SDW_ROOMS_DB`.

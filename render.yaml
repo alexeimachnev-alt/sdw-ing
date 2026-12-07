@@ -25,6 +25,10 @@ services:
         value: "447208738"
       - key: MANAGER_1_ID
         value: "447208738"
+      - key: STAFF_FORUM_CHAT_ID
+        sync: false
+      - key: BOT_USERNAME
+        sync: false
 
   - type: web
     name: sdw-ing-app
