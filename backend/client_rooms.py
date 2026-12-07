@@ -215,9 +215,34 @@ async def ensure_client_room(
     return room
 
 
+def bot_chat_url(username: str) -> str:
+    """Прямо в ЛС с ботом, без /start — клиент сразу попадает в чат."""
+    user = (username or "").lstrip("@")
+    return f"https://t.me/{user}"
+
+
 def bot_deeplink(username: str, user_id: int) -> str:
     user = (username or "").lstrip("@")
     return f"https://t.me/{user}?start=room_{user_id}"
+
+
+def client_channel_welcome_html(room: ClientRoom) -> str:
+    return (
+        "<b>Ваш персональный канал с руководством СДВ</b>\n\n"
+        "Пишите сюда — сообщения увидят только команда в закрытой рабочей ветке. "
+        "Другие клиенты ваши сообщения не видят.\n\n"
+        f"Направление: {html.escape(LANE_TITLES.get(room.lane, room.lane))}"
+    )
+
+
+async def notify_client_channel_ready(bot: Bot, user_id: int, room: ClientRoom) -> None:
+    try:
+        await bot.send_message(
+            chat_id=user_id,
+            text=client_channel_welcome_html(room),
+        )
+    except Exception as exc:
+        logger.info("Welcome DM to client %s skipped: %s", user_id, exc)
 
 
 async def api_open_room(bot: Bot, bot_token: str, payload: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
@@ -236,7 +261,8 @@ async def api_open_room(bot: Bot, bot_token: str, payload: dict[str, Any]) -> tu
 
     lane = str(payload.get("lane") or "cto").lower()
     room = await ensure_client_room(bot, user, lane)
-    link = bot_deeplink(username, room.user_id)
+    await notify_client_channel_ready(bot, room.user_id, room)
+    link = bot_chat_url(username)
     return True, "ok", {"botUrl": link, "threadId": room.thread_id}
 
 
@@ -329,12 +355,7 @@ async def welcome_personal_chat(bot: Bot, message: Message, user_id: int) -> Non
             "Откройте Mini App → «О СДВ» → «Прямая связь с руководством»."
         )
         return
-    await message.answer(
-        "<b>Ваш персональный канал с руководством СДВ</b>\n\n"
-        "Пишите сюда — сообщения увидят только команда в закрытой рабочей ветке. "
-        "Другие клиенты ваши сообщения не видят.\n\n"
-        f"Направление: {html.escape(LANE_TITLES.get(room.lane, room.lane))}"
-    )
+    await message.answer(client_channel_welcome_html(room))
 
 
 async def bootstrap_rooms_store(bot: Bot) -> None:

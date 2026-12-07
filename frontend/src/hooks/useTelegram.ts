@@ -9,6 +9,7 @@ interface TelegramWebApp {
   sendData: (data: string) => void;
   openLink: (url: string) => void;
   openTelegramLink?: (url: string) => void;
+  close?: () => void;
   initDataUnsafe?: {
     user?: {
       id: number;

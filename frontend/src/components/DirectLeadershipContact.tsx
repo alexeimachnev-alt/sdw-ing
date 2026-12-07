@@ -14,18 +14,26 @@ function readTelegramInitData(): string {
   return window.Telegram?.WebApp?.initData?.trim() || '';
 }
 
-function openTelegramUrl(url: string): void {
+function openChatImmediately(url: string): void {
   if (!url) return;
   const tg = window.Telegram?.WebApp;
   try {
     if (tg?.openTelegramLink) {
       tg.openTelegramLink(url);
-      return;
+    } else {
+      tg?.openLink?.(url);
     }
-    tg?.openLink?.(url);
   } catch {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
+  window.setTimeout(() => {
+    try {
+      const wapp = tg as { close?: () => void } | undefined;
+      wapp?.close?.();
+    } catch {
+      /* Mini App may already be hidden */
+    }
+  }, 200);
 }
 
 interface DirectLeadershipContactProps {
@@ -47,14 +55,14 @@ const CARDS: {
     id: 'cto',
     title: 'Технический директор',
     subtitle: 'Персональный канал — только вы и команда СДВ (инженерный блок)',
-    action: 'Открыть персональный чат',
+    action: 'Перейти в чат',
     icon: Cpu,
   },
   {
     id: 'ceo',
     title: 'Генеральный директор',
     subtitle: 'Персональный канал — стратегия, партнёрство, ключевые решения',
-    action: 'Открыть персональный чат',
+    action: 'Перейти в чат',
     icon: Briefcase,
   },
 ];
@@ -68,7 +76,7 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
 }) => {
   const { openTelegramLink: openLinkFromHook } = useTelegram();
   const initData = initDataProp || readTelegramInitData();
-  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook ?? openTelegramUrl;
+  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook ?? openChatImmediately;
 
   const [loadingId, setLoadingId] = useState<Recipient | null>(null);
 
@@ -112,7 +120,7 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
         return;
       }
       onHapticSuccess();
-      openTelegramLink(data.botUrl);
+      openChatImmediately(data.botUrl);
     } catch (err) {
       onHapticImpact('heavy');
       const reason = err instanceof Error ? err.message : String(err);
