@@ -177,6 +177,12 @@ export const BRAND = {
     '2025 © СДВ Инжиниринг. Все права защищены. Информация на сайте и в приложении не является публичной офертой.',
 };
 
+/** Опциональные медиа (задаются при сборке через VITE_*). */
+export const MEDIA_URLS = {
+  promoVideo: (import.meta.env.VITE_PROMO_VIDEO_URL as string | undefined)?.trim() || '',
+  partnerPdf: (import.meta.env.VITE_PARTNER_PDF_URL as string | undefined)?.trim() || '',
+};
+
 export const STANDARDS_8 = [
   {
     title: 'Тихий дом как стандарт',

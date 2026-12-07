@@ -35,6 +35,7 @@ import {
   TabId,
   ServiceItem,
   LeadModalContext,
+  MEDIA_URLS,
 } from './data/sdvData';
 import { useTelegram } from './hooks/useTelegram';
 import { BlueprintPattern } from './components/BlueprintPattern';
@@ -44,6 +45,12 @@ import { ServiceDetailModal } from './components/ServiceDetailModal';
 import { LeadBottomSheet } from './components/LeadBottomSheet';
 import { PrivacyModal } from './components/PrivacyModal';
 import { DirectLeadershipContact } from './components/DirectLeadershipContact';
+import { LeadershipChatPromo } from './components/LeadershipChatPromo';
+import { LeadHistorySection } from './components/LeadHistorySection';
+import { PromoVideoBlock } from './components/PromoVideoBlock';
+import { useClientRoom } from './hooks/useClientRoom';
+import { isLeadershipFeatureNew, markLeadershipFeatureSeen } from './lib/clientChat';
+import { recordLead } from './lib/leadHistory';
 
 const SERVICE_ICONS: Record<ServiceItem['icon'], React.ComponentType<{ className?: string }>> = {
   compass: Compass,
@@ -62,6 +69,7 @@ export default function App() {
     hapticSuccess,
     hapticSelection,
     sendLeadData,
+    openTelegramLink,
     useBackButton,
   } = useTelegram();
 
@@ -73,11 +81,18 @@ export default function App() {
   const [orderCategory, setOrderCategory] = useState<OrderCategoryId>('order_project');
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [leadershipIsNew, setLeadershipIsNew] = useState(() => isLeadershipFeatureNew());
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     setTimeout(() => setToast(null), 2600);
   }, []);
+
+  const { openRoom: openClientRoom, loadingLane: clientRoomLoadingLane } = useClientRoom({
+    onHapticImpact: hapticImpact,
+    onHapticSuccess: hapticSuccess,
+    onToast: showToast,
+  });
 
   const handleBack = useCallback(() => {
     hapticImpact('light');
@@ -105,9 +120,23 @@ export default function App() {
   const handleTabSelect = (tab: TabId) => {
     if (tab === activeTab) return;
     hapticImpact('light');
+    if (tab === 'about') {
+      markLeadershipFeatureSeen();
+      setLeadershipIsNew(false);
+    }
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const goToLeadershipSection = useCallback(() => {
+    markLeadershipFeatureSeen();
+    setLeadershipIsNew(false);
+    setActiveTab('about');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.setTimeout(() => {
+      document.getElementById('leadership-contact')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 280);
+  }, []);
 
   const handleCopyAddress = async () => {
     hapticImpact('light');
@@ -123,11 +152,18 @@ export default function App() {
 
   const handleLeadSubmit = (payload: Record<string, unknown>) => {
     hapticSuccess();
+    recordLead(payload);
     const sent = sendLeadData(payload);
     if (!sent) {
       showToast('Заявка зафиксирована (режим предпросмотра)');
     }
   };
+
+  const openLeadershipFromLead = useCallback(() => {
+    const mode = leadContext?.mode;
+    const lane = mode === 'partner_b2b' ? 'partner' : 'cto';
+    void openClientRoom(lane);
+  }, [leadContext?.mode, openClientRoom]);
 
   return (
     <div className="min-h-screen bg-[#0B0D10] text-[#F5F5F7] safe-pb">
@@ -217,6 +253,19 @@ export default function App() {
                   </div>
                 </div>
               </section>
+
+              <LeadershipChatPromo
+                isNew={leadershipIsNew}
+                onHapticImpact={hapticImpact}
+                onHapticSuccess={hapticSuccess}
+                onToast={showToast}
+                onChooseLane={goToLeadershipSection}
+              />
+
+              <PromoVideoBlock
+                onTap={hapticSelection}
+                onOpen={(url) => openTelegramLink(url)}
+              />
 
               <AcousticWidget onInteract={hapticSelection} />
 
@@ -683,6 +732,31 @@ export default function App() {
                   Предложить совместный проект
                 </button>
               </div>
+
+              <LeadershipChatPromo
+                defaultLane="partner"
+                badge="B2B чат с руководством"
+                title="Персональный канал для партнёров"
+                subtitle="Отдельная ветка у руководства — без смешивания с клиентскими диалогами."
+                cta="Открыть партнёрский чат"
+                showChooseLane={false}
+                onHapticImpact={hapticImpact}
+                onHapticSuccess={hapticSuccess}
+                onToast={showToast}
+              />
+
+              {MEDIA_URLS.partnerPdf ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticImpact('light');
+                    openTelegramLink(MEDIA_URLS.partnerPdf);
+                  }}
+                  className="w-full py-3 rounded-2xl border border-[#C8A97E]/35 text-[#C8A97E] font-bold text-sm"
+                >
+                  Скачать партнёрский пакет (PDF)
+                </button>
+              ) : null}
             </motion.div>
           )}
 
@@ -813,11 +887,16 @@ export default function App() {
                 </button>
               </section>
 
-              <DirectLeadershipContact
-                onHapticImpact={hapticImpact}
-                onHapticSuccess={hapticSuccess}
-                onToast={showToast}
-              />
+              <div id="leadership-contact" className="scroll-mt-4">
+                <DirectLeadershipContact
+                  showPartnerLane={false}
+                  onHapticImpact={hapticImpact}
+                  onHapticSuccess={hapticSuccess}
+                  onToast={showToast}
+                />
+              </div>
+
+              <LeadHistorySection />
 
               <footer className="text-center space-y-2 pt-2 pb-4">
                 <button
@@ -837,7 +916,11 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <BottomNav activeTab={activeTab} onSelect={handleTabSelect} />
+      <BottomNav
+        activeTab={activeTab}
+        onSelect={handleTabSelect}
+        highlightTabs={leadershipIsNew ? ['about'] : []}
+      />
 
       <ServiceDetailModal
         service={selectedService}
@@ -865,6 +948,8 @@ export default function App() {
         onSubmitPayload={handleLeadSubmit}
         onOpenPrivacy={() => setPrivacyOpen(true)}
         onTap={hapticSelection}
+        onOpenLeadership={openLeadershipFromLead}
+        leadershipLoading={clientRoomLoadingLane !== null}
       />
 
       <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />

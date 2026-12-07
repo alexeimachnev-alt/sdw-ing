@@ -6,6 +6,8 @@ import { TabId } from '../data/sdvData';
 interface BottomNavProps {
   activeTab: TabId;
   onSelect: (tab: TabId) => void;
+  /** Вкладки с точкой «есть новое» */
+  highlightTabs?: TabId[];
 }
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -16,7 +18,7 @@ const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: 
   { id: 'about', label: 'О СДВ', icon: Info },
 ];
 
-export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect }) => {
+export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect, highlightTabs = [] }) => {
   return (
     <nav
       aria-label="Основная навигация"
@@ -27,6 +29,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect }) => 
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
+            const showDot = highlightTabs.includes(tab.id) && !isActive;
 
             return (
               <button
@@ -42,11 +45,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onSelect }) => 
                     className="absolute inset-0 rounded-[20px] bg-[#C8A97E]/15 border border-[#C8A97E]/30"
                   />
                 )}
-                <Icon
-                  className={`relative z-10 w-[19px] h-[19px] mb-1 transition-colors ${
-                    isActive ? 'text-[#C8A97E]' : 'text-[#8E95A2]'
-                  }`}
-                />
+                <span className="relative z-10 mb-1">
+                  <Icon
+                    className={`w-[19px] h-[19px] transition-colors ${
+                      isActive ? 'text-[#C8A97E]' : 'text-[#8E95A2]'
+                    }`}
+                  />
+                  {showDot && (
+                    <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-[#C8A97E] ring-2 ring-[#0B0D10]" />
+                  )}
+                </span>
                 <span
                   className={`relative z-10 text-[10px] font-semibold tracking-tight leading-none transition-colors ${
                     isActive ? 'text-[#F5F5F7]' : 'text-[#8E95A2]'

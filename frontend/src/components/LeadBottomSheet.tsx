@@ -26,6 +26,8 @@ interface LeadBottomSheetProps {
   onSubmitPayload: (payload: Record<string, unknown>) => void;
   onOpenPrivacy: () => void;
   onTap: () => void;
+  onOpenLeadership?: () => void;
+  leadershipLoading?: boolean;
 }
 
 const AREA_CHIPS = ['<200 м²', '200–500 м²', '500–1000 м²', '1000+ м²'];
@@ -64,6 +66,8 @@ export const LeadBottomSheet: React.FC<LeadBottomSheetProps> = ({
   onSubmitPayload,
   onOpenPrivacy,
   onTap,
+  onOpenLeadership,
+  leadershipLoading = false,
 }) => {
   const [name, setName] = useState(initialName);
   const [phone, setPhone] = useState('');
@@ -243,10 +247,23 @@ export const LeadBottomSheet: React.FC<LeadBottomSheetProps> = ({
                     встречи или расчёта.
                   </p>
                 </div>
+                {onOpenLeadership && (
+                  <button
+                    type="button"
+                    disabled={leadershipLoading}
+                    onClick={() => {
+                      onTap();
+                      onOpenLeadership();
+                    }}
+                    className="w-full py-3.5 rounded-2xl bg-white/[0.06] border border-[#C8A97E]/35 text-[#C8A97E] font-extrabold text-sm disabled:opacity-60"
+                  >
+                    {leadershipLoading ? 'Подключаем чат…' : 'Или сразу в чат с руководством'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onClose}
-                  className="mt-2 w-full py-3.5 rounded-2xl bg-[#C8A97E] text-[#0B0D10] font-bold text-sm"
+                  className="w-full py-3.5 rounded-2xl bg-[#C8A97E] text-[#0B0D10] font-bold text-sm"
                 >
                   Вернуться в приложение
                 </button>

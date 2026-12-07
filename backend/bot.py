@@ -21,7 +21,13 @@ from aiogram.types import (
 from dotenv import load_dotenv
 
 from client_chat_handlers import client_router
-from client_rooms import api_open_room, bootstrap_rooms_store, welcome_personal_chat
+from client_rooms import (
+    api_open_room,
+    bootstrap_rooms_store,
+    get_runtime_stats,
+    welcome_personal_chat,
+)
+from staff_reminders import staff_reply_reminder_loop
 from direct_message import send_direct_message
 
 load_dotenv()
@@ -58,6 +64,13 @@ def load_recipient_ids() -> list[int]:
 
 
 RECIPIENT_IDS = load_recipient_ids()
+
+LEAD_ACK_HTML = (
+    "✅ <b>Заявка принята!</b>\n"
+    "Персональный инженер-куратор СДВ свяжется с вами в течение часа.\n\n"
+    "💬 <b>Нужно быстрее?</b> Откройте Mini App — на главной кнопка "
+    "«Написать руководству сейчас» (персональный чат только для вас)."
+)
 
 router = Router()
 
@@ -159,7 +172,8 @@ async def cmd_start(message: Message) -> None:
     await message.answer(
         "<b>СДВ Инжиниринг</b> — инженерные системы премиальных домов под ключ (Москва и МО).\n\n"
         "Откройте приложение, чтобы изучить услуги, стандарты тишины ≤25 дБ, "
-        "закрытые NDA-объекты и запросить план со сметой за 48 часов.",
+        "закрытые NDA-объекты и запросить план со сметой за 48 часов.\n\n"
+        "💬 <b>Прямая линия руководства</b> — персональный чат на главной Mini App.",
         reply_markup=keyboard,
     )
 
@@ -175,10 +189,7 @@ async def handle_web_app_data(message: Message, bot: Bot) -> None:
     admin_text = format_admin_lead(payload, tg_user=message.from_user)
     await broadcast_lead(bot, admin_text)
 
-    await message.answer(
-        "✅ <b>Заявка принята!</b>\n"
-        "Персональный инженер-куратор СДВ свяжется с вами в течение часа."
-    )
+    await message.answer(LEAD_ACK_HTML)
 
 
 @web.middleware
@@ -197,7 +208,13 @@ def create_http_app(bot: Bot) -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
 
     async def health(_: web.Request) -> web.Response:
-        return web.json_response({"status": "ok", "recipients": len(RECIPIENT_IDS)})
+        return web.json_response(
+            {
+                "status": "ok",
+                "recipients": len(RECIPIENT_IDS),
+                **get_runtime_stats(),
+            }
+        )
 
     async def receive_lead(request: web.Request) -> web.Response:
         try:
@@ -211,13 +228,7 @@ def create_http_app(bot: Bot) -> web.Application:
         tg_user_id = payload.get("telegramUserId")
         if tg_user_id:
             try:
-                await bot.send_message(
-                    chat_id=int(tg_user_id),
-                    text=(
-                        "✅ <b>Заявка принята!</b>\n"
-                        "Персональный инженер-куратор СДВ свяжется с вами в течение часа."
-                    ),
-                )
+                await bot.send_message(chat_id=int(tg_user_id), text=LEAD_ACK_HTML)
             except Exception as exc:
                 logger.info("Could not DM user %s: %s", tg_user_id, exc)
 
@@ -338,11 +349,13 @@ async def main() -> None:
     logger.info("HTTP server listening on port %s", PORT)
 
     keep_alive_task = asyncio.create_task(keep_alive_loop())
+    reminder_task = asyncio.create_task(staff_reply_reminder_loop(bot))
 
     try:
         await run_polling_forever(dp, bot)
     finally:
         keep_alive_task.cancel()
+        reminder_task.cancel()
         await runner.cleanup()
         await bot.session.close()
 

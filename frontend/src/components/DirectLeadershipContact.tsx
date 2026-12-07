@@ -1,51 +1,19 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { motion } from 'framer-motion';
-import { Cpu, Briefcase, Users, ExternalLink, Loader2 } from 'lucide-react';
-import { useTelegram } from '../hooks/useTelegram';
-import { getApiBaseUrl } from '../lib/apiUrl';
-
-type Recipient = 'cto' | 'ceo';
-
-const API_URL = getApiBaseUrl();
-const REQUEST_TIMEOUT_MS = 90_000;
-
-function readTelegramInitData(): string {
-  if (typeof window === 'undefined') return '';
-  return window.Telegram?.WebApp?.initData?.trim() || '';
-}
-
-function openChatImmediately(url: string): void {
-  if (!url) return;
-  const tg = window.Telegram?.WebApp;
-  try {
-    if (tg?.openTelegramLink) {
-      tg.openTelegramLink(url);
-    } else {
-      tg?.openLink?.(url);
-    }
-  } catch {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-  window.setTimeout(() => {
-    try {
-      const wapp = tg as { close?: () => void } | undefined;
-      wapp?.close?.();
-    } catch {
-      /* Mini App may already be hidden */
-    }
-  }, 200);
-}
+import { Cpu, Briefcase, Users, ExternalLink, Loader2, Handshake, Paperclip } from 'lucide-react';
+import { ClientRoomLane } from '../lib/clientChat';
+import { useClientRoom } from '../hooks/useClientRoom';
 
 interface DirectLeadershipContactProps {
   initData?: string;
   onHapticImpact: (style?: 'light' | 'medium' | 'heavy') => void;
   onHapticSuccess: () => void;
   onToast: (message: string) => void;
-  openTelegramLink?: (url: string) => void;
+  showPartnerLane?: boolean;
 }
 
 const CARDS: {
-  id: Recipient;
+  id: ClientRoomLane;
   title: string;
   subtitle: string;
   action: string;
@@ -65,74 +33,30 @@ const CARDS: {
     action: 'Перейти в чат',
     icon: Briefcase,
   },
+  {
+    id: 'partner',
+    title: 'Партнёрство B2B',
+    subtitle: 'Для архитекторов и дизайнеров — отдельная ветка у руководства',
+    action: 'Перейти в чат',
+    icon: Handshake,
+  },
 ];
 
 export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = ({
-  initData: initDataProp,
+  initData,
   onHapticImpact,
   onHapticSuccess,
   onToast,
-  openTelegramLink: openTelegramLinkProp,
+  showPartnerLane = true,
 }) => {
-  const { openTelegramLink: openLinkFromHook } = useTelegram();
-  const initData = initDataProp || readTelegramInitData();
-  const openTelegramLink = openTelegramLinkProp ?? openLinkFromHook ?? openChatImmediately;
+  const { openRoom, loadingLane } = useClientRoom({
+    initData,
+    onHapticImpact,
+    onHapticSuccess,
+    onToast,
+  });
 
-  const [loadingId, setLoadingId] = useState<Recipient | null>(null);
-
-  const openPersonalRoom = async (role: Recipient) => {
-    if (!API_URL) {
-      onHapticImpact('heavy');
-      onToast('Настройте VITE_API_URL на бэкенд и пересоберите фронт');
-      return;
-    }
-    if (!initData) {
-      onHapticImpact('heavy');
-      onToast('Откройте приложение из Telegram — нужна авторизация');
-      return;
-    }
-
-    onHapticImpact('medium');
-    setLoadingId(role);
-    const target = `${API_URL}/api/client-room`;
-
-    try {
-      const res = await fetch(target, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ initData, lane: role }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      const bodyText = await res.text();
-      let data: { botUrl?: string; error?: string } = {};
-      try {
-        data = bodyText ? (JSON.parse(bodyText) as typeof data) : {};
-      } catch {
-        onHapticImpact('heavy');
-        onToast(
-          `Сервер ответил не JSON (${res.status}). Проверьте URL API и деплой бэкенда.`,
-        );
-        return;
-      }
-      if (!res.ok || !data.botUrl) {
-        onHapticImpact('heavy');
-        onToast(data.error || `Ошибка API ${res.status}. Задеплоен ли бэкенд с /api/client-room?`);
-        return;
-      }
-      onHapticSuccess();
-      openChatImmediately(data.botUrl);
-    } catch (err) {
-      onHapticImpact('heavy');
-      const reason = err instanceof Error ? err.message : String(err);
-      if (reason.includes('timeout') || reason.includes('Timeout')) {
-        onToast('Сервер долго просыпается (Render). Подождите 1 мин и нажмите снова.');
-      } else {
-        onToast(`Нет связи с API: ${API_URL}. ${reason}`);
-      }
-    } finally {
-      setLoadingId(null);
-    }
-  };
+  const cards = showPartnerLane ? CARDS : CARDS.filter((c) => c.id !== 'partner');
 
   return (
     <section className="space-y-3">
@@ -148,17 +72,25 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
         </div>
       </div>
 
+      <div className="rounded-2xl border border-[#C8A97E]/25 bg-[#C8A97E]/5 px-3 py-2.5 flex items-start gap-2">
+        <Paperclip className="w-4 h-4 text-[#C8A97E] shrink-0 mt-0.5" />
+        <p className="text-[11px] text-[#8E95A2] leading-relaxed">
+          В чате с ботом можно отправить <strong className="text-[#F5F5F7]">фото, план, PDF</strong> —
+          прикрепите файл как обычное сообщение в Telegram.
+        </p>
+      </div>
+
       <div className="grid grid-cols-1 gap-2.5">
-        {CARDS.map((card) => {
+        {cards.map((card) => {
           const Icon = card.icon;
-          const busy = loadingId === card.id;
+          const busy = loadingLane === card.id;
           return (
             <motion.button
               key={card.id}
               type="button"
               disabled={busy}
               whileTap={{ scale: busy ? 1 : 0.98 }}
-              onClick={() => openPersonalRoom(card.id)}
+              onClick={() => openRoom(card.id)}
               className="glass-card rounded-2xl p-4 text-left border border-white/[0.06] active:border-[#C8A97E]/35 disabled:opacity-70"
             >
               <div className="flex items-start gap-3">

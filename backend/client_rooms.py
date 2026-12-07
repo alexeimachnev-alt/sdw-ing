@@ -6,6 +6,7 @@ import html
 import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 import aiohttp
@@ -26,12 +27,19 @@ logger = logging.getLogger("sdv_bot.client_rooms")
 LANE_TITLES = {
     "cto": "Техдиректор",
     "ceo": "Гендиректор",
+    "partner": "Партнёрство B2B",
 }
 
 LANE_FROM_TITLE = {
     "техдиректор": "cto",
     "гендиректор": "ceo",
+    "партнёрство": "partner",
+    "b2b": "partner",
 }
+
+ATTACHMENT_HINT = (
+    "📎 Можно отправить <b>фото, план, PDF</b> — просто прикрепите файл в этом чате."
+)
 
 
 @dataclass
@@ -60,6 +68,35 @@ def get_room(user_id: int) -> ClientRoom | None:
         lane=str(raw.get("lane") or "cto"),
         title=str(raw.get("title") or ""),
     )
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_runtime_stats() -> dict[str, int]:
+    data = load_rooms()
+    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    return {
+        "rooms_count": len(data.get("rooms") or {}),
+        "client_room_opens": int(meta.get("client_room_opens", 0)),
+    }
+
+
+async def _increment_room_opens(bot: Bot) -> None:
+    data = load_rooms()
+    meta = data.setdefault("meta", {})
+    meta["client_room_opens"] = int(meta.get("client_room_opens", 0)) + 1
+    await commit_rooms(bot, data)
+
+
+async def _patch_room(bot: Bot, user_id: int, **fields: Any) -> None:
+    data = load_rooms()
+    key = str(user_id)
+    if key not in data["rooms"]:
+        return
+    data["rooms"][key].update(fields)
+    await commit_rooms(bot, data)
 
 
 def get_user_by_thread(thread_id: int) -> int | None:
@@ -100,11 +137,16 @@ async def _upsert_room_record(
     title: str,
 ) -> ClientRoom:
     data = load_rooms()
+    prev = data["rooms"].get(str(user_id)) or {}
     data["rooms"][str(user_id)] = {
         "user_id": user_id,
         "thread_id": thread_id,
         "lane": lane,
         "title": title,
+        "status": prev.get("status") or "open",
+        "last_client_at": prev.get("last_client_at"),
+        "last_staff_at": prev.get("last_staff_at"),
+        "reminder_sent_at": prev.get("reminder_sent_at"),
     }
     await commit_rooms(bot, data)
     return ClientRoom(user_id=user_id, thread_id=thread_id, lane=lane, title=title)
@@ -231,7 +273,8 @@ def client_channel_welcome_html(room: ClientRoom) -> str:
         "<b>Ваш персональный канал с руководством СДВ</b>\n\n"
         "Пишите сюда — сообщения увидят только команда в закрытой рабочей ветке. "
         "Другие клиенты ваши сообщения не видят.\n\n"
-        f"Направление: {html.escape(LANE_TITLES.get(room.lane, room.lane))}"
+        f"Направление: {html.escape(LANE_TITLES.get(room.lane, room.lane))}\n\n"
+        f"{ATTACHMENT_HINT}"
     )
 
 
@@ -260,10 +303,14 @@ async def api_open_room(bot: Bot, bot_token: str, payload: dict[str, Any]) -> tu
         username = me.username or ""
 
     lane = str(payload.get("lane") or "cto").lower()
+    if lane not in LANE_TITLES:
+        lane = "cto"
     room = await ensure_client_room(bot, user, lane)
+    await _increment_room_opens(bot)
     await notify_client_channel_ready(bot, room.user_id, room)
     link = bot_chat_url(username)
-    return True, "ok", {"botUrl": link, "threadId": room.thread_id}
+    status = str(load_rooms()["rooms"].get(str(room.user_id), {}).get("status") or "open")
+    return True, "ok", {"botUrl": link, "threadId": room.thread_id, "status": status}
 
 
 def format_client_message(message: Message) -> str:
@@ -306,12 +353,27 @@ async def relay_client_message(bot: Bot, message: Message) -> bool:
             message_thread_id=room.thread_id,
             text=f"<i>↑ от {html.escape(message.from_user.full_name)}</i>",
         )
+
+    await message.answer(
+        "🟡 <b>Статус:</b> сообщение передано руководству. Ожидайте ответ в этом чате."
+    )
+    await _patch_room(
+        bot,
+        message.from_user.id,
+        status="awaiting_staff",
+        last_client_at=_now_iso(),
+    )
     return True
 
 
 async def _deliver_staff_reply_to_client(bot: Bot, message: Message, user_id: int) -> None:
     if message.text and message.text.startswith("/"):
         return
+
+    await bot.send_message(
+        chat_id=user_id,
+        text="🟢 <b>Статус:</b> ответ от руководства СДВ",
+    )
 
     prefix = f"<b>СДВ:</b> {html.escape(message.from_user.full_name if message.from_user else 'СДВ')}\n"
     if message.text:
@@ -326,6 +388,13 @@ async def _deliver_staff_reply_to_client(bot: Bot, message: Message, user_id: in
             )
         except Exception as exc:
             logger.warning("copy to client failed: %s", exc)
+
+    await _patch_room(
+        bot,
+        user_id,
+        status="staff_replied",
+        last_staff_at=_now_iso(),
+    )
 
 
 async def relay_staff_reply(bot: Bot, message: Message) -> bool:
