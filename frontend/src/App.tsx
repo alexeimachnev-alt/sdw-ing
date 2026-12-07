@@ -56,8 +56,15 @@ const SERVICE_ICONS: Record<ServiceItem['icon'], React.ComponentType<{ className
 };
 
 export default function App() {
-  const { userName, hapticImpact, hapticSuccess, hapticSelection, sendLeadData, useBackButton } =
-    useTelegram();
+  const {
+    userName,
+    hapticImpact,
+    hapticSuccess,
+    hapticSelection,
+    sendLeadData,
+    openTelegramLink,
+    useBackButton,
+  } = useTelegram();
 
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
@@ -811,6 +818,7 @@ export default function App() {
                 onHapticImpact={hapticImpact}
                 onHapticSuccess={hapticSuccess}
                 onToast={showToast}
+                openTelegramLink={openTelegramLink}
               />
 
               <footer className="text-center space-y-2 pt-2 pb-4">
