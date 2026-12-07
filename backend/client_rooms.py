@@ -8,8 +8,9 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
+import aiohttp
 from aiogram import Bot
-from aiogram.methods import CreateForumTopic, GetForumTopic
+from aiogram.methods import CreateForumTopic
 from aiogram.types import Message
 
 from rooms_persistence import (
@@ -109,6 +110,37 @@ async def _upsert_room_record(
     return ClientRoom(user_id=user_id, thread_id=thread_id, lane=lane, title=title)
 
 
+async def _fetch_forum_topic_name(bot: Bot, chat_id: int, thread_id: int) -> str | None:
+    """Имя топика: aiogram GetForumTopic (если есть) или прямой вызов Telegram API."""
+    try:
+        from aiogram.methods import GetForumTopic
+
+        topic = await bot(GetForumTopic(chat_id=chat_id, message_thread_id=thread_id))
+        return topic.name
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.debug("GetForumTopic failed thread=%s: %s", thread_id, exc)
+
+    token = getattr(bot, "token", None)
+    if not token:
+        return None
+    url = f"https://api.telegram.org/bot{token}/getForumTopic"
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url,
+                json={"chat_id": chat_id, "message_thread_id": thread_id},
+            ) as resp:
+                payload = await resp.json(content_type=None)
+                if payload.get("ok"):
+                    return (payload.get("result") or {}).get("name")
+    except Exception as exc:
+        logger.debug("HTTP getForumTopic failed thread=%s: %s", thread_id, exc)
+    return None
+
+
 async def _resolve_topic_name(bot: Bot, message: Message) -> str | None:
     forum_id = int(os.environ["STAFF_FORUM_CHAT_ID"])
     thread_id = message.message_thread_id
@@ -119,12 +151,7 @@ async def _resolve_topic_name(bot: Bot, message: Message) -> str | None:
     if reply and reply.forum_topic_created:
         return reply.forum_topic_created.name
 
-    try:
-        topic = await bot(GetForumTopic(chat_id=forum_id, message_thread_id=thread_id))
-        return topic.name
-    except Exception as exc:
-        logger.debug("GetForumTopic failed thread=%s: %s", thread_id, exc)
-    return None
+    return await _fetch_forum_topic_name(bot, forum_id, thread_id)
 
 
 async def _recover_user_id_for_thread(bot: Bot, message: Message) -> int | None:
