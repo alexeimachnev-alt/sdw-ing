@@ -42,3 +42,5 @@ services:
           type: web
           name: sdw-ing-api
           property: host
+      - key: VITE_BOT_USERNAME
+        sync: false
