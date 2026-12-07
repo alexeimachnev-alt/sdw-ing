@@ -1,4 +1,4 @@
-# Деплой СДВ Mini App
+# Деплой СДВ Mini App (Render)
 
 ## 1. GitHub (код)
 
@@ -9,7 +9,11 @@ git commit -m "Прямая связь с руководством + /api/direct
 git push origin main
 ```
 
-## 2. Бэкенд (Render / VPS)
+После push Render подхватит `main` (если сервисы уже привязаны к репо).
+
+**Если push с Mac не пускает:** Terminal в папке проекта → `git push` (логин GitHub).
+
+## 2. Бэкенд на Render (`sdw-ing-api`)
 
 **Root directory:** `backend`  
 **Start:** `python bot.py`  
