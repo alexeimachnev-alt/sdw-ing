@@ -20,6 +20,8 @@ from aiogram.types import (
 )
 from dotenv import load_dotenv
 
+from direct_message import send_direct_message
+
 load_dotenv()
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
@@ -210,7 +212,25 @@ def create_http_app(bot: Bot) -> web.Application:
 
     app.router.add_get("/", health)
     app.router.add_get("/health", health)
+    async def receive_direct_message(request: web.Request) -> web.Response:
+        try:
+            payload = await request.json()
+        except Exception:
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+
+        try:
+            ok, detail = await send_direct_message(bot, BOT_TOKEN, payload)
+        except Exception as exc:
+            logger.exception("direct-message failed: %s", exc)
+            return web.json_response({"error": "Send failed"}, status=500)
+
+        if not ok:
+            status = 403 if detail == "Invalid initData" else 400
+            return web.json_response({"error": detail}, status=status)
+        return web.json_response({"ok": True})
+
     app.router.add_post("/api/lead", receive_lead)
+    app.router.add_post("/api/direct-message", receive_direct_message)
     return app
 
 

@@ -43,6 +43,7 @@ import { BottomNav } from './components/BottomNav';
 import { ServiceDetailModal } from './components/ServiceDetailModal';
 import { LeadBottomSheet } from './components/LeadBottomSheet';
 import { PrivacyModal } from './components/PrivacyModal';
+import { DirectLeadershipContact } from './components/DirectLeadershipContact';
 
 const SERVICE_ICONS: Record<ServiceItem['icon'], React.ComponentType<{ className?: string }>> = {
   compass: Compass,
@@ -805,6 +806,12 @@ export default function App() {
                   Задать вопрос специалисту
                 </button>
               </section>
+
+              <DirectLeadershipContact
+                onHapticImpact={hapticImpact}
+                onHapticSuccess={hapticSuccess}
+                onToast={showToast}
+              />
 
               <footer className="text-center space-y-2 pt-2 pb-4">
                 <button
