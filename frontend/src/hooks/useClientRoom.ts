@@ -50,9 +50,10 @@ export function useClientRoom({
         const opened = openChatImmediately(result.botUrl);
         if (opened) {
           onHapticSuccess();
-          if (result.softHint) {
-            onToast(result.softHint);
-          }
+          const laneNote = result.laneTitle
+            ? `Открыт чат: ${result.laneTitle}. Внизу экрана — скрепка для файла и поле текста справа.`
+            : 'Внизу в чате: скрепка слева для файла, поле сообщения справа от скрепки.';
+          onToast(result.softHint ? `${result.softHint} ${laneNote}` : laneNote);
         } else {
           onHapticImpact('heavy');
           const uname = (import.meta.env.VITE_BOT_USERNAME as string) || 'бота СДВ';

@@ -74,10 +74,18 @@ export const DirectLeadershipContact: React.FC<DirectLeadershipContactProps> = (
 
       <div className="rounded-2xl border border-[#C8A97E]/25 bg-[#C8A97E]/5 px-3 py-2.5 flex items-start gap-2">
         <Paperclip className="w-4 h-4 text-[#C8A97E] shrink-0 mt-0.5" />
-        <p className="text-[11px] text-[#8E95A2] leading-relaxed">
-          В чате с ботом можно отправить <strong className="text-[#F5F5F7]">фото, план, PDF</strong> —
-          прикрепите файл как обычное сообщение в Telegram.
-        </p>
+        <div className="text-[11px] text-[#8E95A2] leading-relaxed space-y-1.5">
+          <p>
+            У <strong className="text-[#F5F5F7]">техдиректора</strong> и{' '}
+            <strong className="text-[#F5F5F7]">гендиректора</strong> —{' '}
+            <strong className="text-[#F5F5F7]">разные каналы</strong>. Нажимайте нужную карточку.
+          </p>
+          <p>
+            В открывшемся чате с ботом внизу экрана: слева{' '}
+            <strong className="text-[#F5F5F7]">скрепка 📎</strong> — прикрепить фото, план или PDF;
+            справа от скрепки — поле, где вы пишете сообщение и отправляете его.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2.5">

@@ -47,7 +47,7 @@ export function openChatImmediately(url: string): boolean {
 }
 
 export type ClientRoomResult =
-  | { ok: true; botUrl: string; softHint?: string }
+  | { ok: true; botUrl: string; softHint?: string; laneTitle?: string }
   | { ok: false; message: string; botUrl?: string };
 
 export async function requestClientRoom(
@@ -72,7 +72,7 @@ export async function requestClientRoom(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const bodyText = await res.text();
-    let data: { botUrl?: string; error?: string; ok?: boolean } = {};
+    let data: { botUrl?: string; error?: string; ok?: boolean; laneTitle?: string } = {};
     try {
       data = bodyText ? (JSON.parse(bodyText) as typeof data) : {};
     } catch {
@@ -90,13 +90,15 @@ export async function requestClientRoom(
     }
 
     const botUrl = data.botUrl || fallback;
+    const laneTitle = data.laneTitle?.trim();
     if (data.botUrl && res.ok) {
-      return { ok: true, botUrl: data.botUrl };
+      return { ok: true, botUrl: data.botUrl, laneTitle };
     }
     if (data.botUrl) {
       return {
         ok: true,
         botUrl: data.botUrl,
+        laneTitle,
         softHint:
           data.error === 'Room setup failed'
             ? 'Канал создан. Перейдите в чат с ботом и напишите сообщение.'

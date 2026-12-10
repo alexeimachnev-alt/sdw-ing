@@ -149,12 +149,23 @@ async def cmd_start(message: Message) -> None:
     if message.from_user and message.text:
         parts = message.text.split(maxsplit=1)
         if len(parts) > 1 and parts[1].startswith("room_"):
-            try:
-                uid = int(parts[1].replace("room_", "", 1))
-            except ValueError:
-                uid = 0
+            payload = parts[1].replace("room_", "", 1)
+            lane: str | None = None
+            uid = 0
+            if "_" in payload:
+                uid_part, lane_part = payload.split("_", 1)
+                try:
+                    uid = int(uid_part)
+                except ValueError:
+                    uid = 0
+                lane = lane_part.lower() if lane_part else None
+            else:
+                try:
+                    uid = int(payload)
+                except ValueError:
+                    uid = 0
             if uid == message.from_user.id:
-                await welcome_personal_chat(message.bot, message, uid)
+                await welcome_personal_chat(message.bot, message, uid, lane=lane)
                 return
 
     keyboard = ReplyKeyboardMarkup(

@@ -37,8 +37,16 @@ LANE_FROM_TITLE = {
     "b2b": "partner",
 }
 
+CHAT_INPUT_HINT = (
+    "📝 <b>Как написать в этом чате</b>\n"
+    "Внизу экрана — строка сообщения в Telegram.\n"
+    "• Слева — <b>скрепка 📎</b>: прикрепите фото, план, PDF или другой файл.\n"
+    "• Справа от скрепки — поле текста: напишите сообщение и нажмите отправить.\n"
+    "Всё, что вы отправите здесь, увидит только команда СДВ по выбранному направлению."
+)
+
 ATTACHMENT_HINT = (
-    "📎 Можно отправить <b>фото, план, PDF</b> — просто прикрепите файл в этом чате."
+    "📎 Файлы отправляйте через <b>скрепку</b> слева от поля ввода; текст — в поле справа от скрепки."
 )
 
 
@@ -58,14 +66,95 @@ def _infer_lane_from_title(title: str) -> str:
     return "cto"
 
 
-def get_room(user_id: int) -> ClientRoom | None:
-    raw = load_rooms()["rooms"].get(str(user_id))
+def _room_key(user_id: int, lane: str) -> str:
+    return f"{int(user_id)}:{lane}"
+
+
+def _normalize_rooms_inplace(data: dict[str, Any]) -> bool:
+    """Старый формат rooms[user_id] → rooms[user_id:lane]; активная ветка в active_lanes."""
+    rooms = data.get("rooms")
+    if not isinstance(rooms, dict):
+        data["rooms"] = {}
+        rooms = data["rooms"]
+    active = data.get("active_lanes")
+    if not isinstance(active, dict):
+        data["active_lanes"] = {}
+        active = data["active_lanes"]
+
+    changed = False
+    migrated: dict[str, Any] = {}
+    for key, raw in list(rooms.items()):
+        if not isinstance(raw, dict):
+            changed = True
+            continue
+        if ":" in str(key):
+            migrated[str(key)] = raw
+            continue
+        lane = str(raw.get("lane") or "cto")
+        if lane not in LANE_TITLES:
+            lane = "cto"
+        new_key = _room_key(int(key), lane)
+        migrated[new_key] = raw
+        if str(key) not in active:
+            active[str(key)] = lane
+        changed = True
+
+    if changed or migrated != rooms:
+        data["rooms"] = migrated
+        changed = True
+    return changed
+
+
+def _rooms_snapshot() -> dict[str, Any]:
+    data = load_rooms()
+    if _normalize_rooms_inplace(data):
+        # Нормализация только в памяти до следующего commit; диск обновится при записи.
+        pass
+    return data
+
+
+def get_active_lane(user_id: int) -> str:
+    data = _rooms_snapshot()
+    lane = str((data.get("active_lanes") or {}).get(str(user_id)) or "cto")
+    return lane if lane in LANE_TITLES else "cto"
+
+
+async def set_active_lane(bot: Bot, user_id: int, lane: str) -> None:
+    lane = lane if lane in LANE_TITLES else "cto"
+    data = load_rooms()
+    _normalize_rooms_inplace(data)
+    data.setdefault("active_lanes", {})[str(user_id)] = lane
+    await commit_rooms(bot, data)
+
+
+def get_room(user_id: int, lane: str | None = None) -> ClientRoom | None:
+    data = _rooms_snapshot()
+    rooms = data.get("rooms") or {}
+    uid = int(user_id)
+    target_lane = lane if lane in LANE_TITLES else get_active_lane(uid)
+
+    raw = rooms.get(_room_key(uid, target_lane))
+    if not raw:
+        # Запас: единственная комната пользователя (после миграции или старые данные).
+        matches = [
+            entry
+            for entry in rooms.values()
+            if isinstance(entry, dict) and int(entry.get("user_id", 0) or 0) == uid
+        ]
+        if len(matches) == 1:
+            raw = matches[0]
+        elif matches:
+            for entry in matches:
+                if str(entry.get("lane") or "") == target_lane:
+                    raw = entry
+                    break
+
     if not raw:
         return None
     return ClientRoom(
         user_id=int(raw["user_id"]),
         thread_id=int(raw["thread_id"]),
-        lane=str(raw.get("lane") or "cto"),
+        lane=str(raw.get("lane") or target_lane),
         title=str(raw.get("title") or ""),
     )
 
@@ -93,9 +182,13 @@ async def _increment_room_opens(bot: Bot) -> None:
         logger.warning("increment room opens failed: %s", exc)
 
 
-async def _patch_room(bot: Bot, user_id: int, **fields: Any) -> None:
+async def _patch_room(bot: Bot, user_id: int, lane: str | None = None, **fields: Any) -> None:
     data = load_rooms()
-    key = str(user_id)
+    _normalize_rooms_inplace(data)
+    room = get_room(user_id, lane)
+    if not room:
+        return
+    key = _room_key(room.user_id, room.lane)
     if key not in data["rooms"]:
         return
     data["rooms"][key].update(fields)
@@ -140,8 +233,10 @@ async def _upsert_room_record(
     title: str,
 ) -> ClientRoom:
     data = load_rooms()
-    prev = data["rooms"].get(str(user_id)) or {}
-    data["rooms"][str(user_id)] = {
+    _normalize_rooms_inplace(data)
+    key = _room_key(user_id, lane)
+    prev = data["rooms"].get(key) or {}
+    data["rooms"][key] = {
         "user_id": user_id,
         "thread_id": thread_id,
         "lane": lane,
@@ -151,6 +246,7 @@ async def _upsert_room_record(
         "last_staff_at": prev.get("last_staff_at"),
         "reminder_sent_at": prev.get("reminder_sent_at"),
     }
+    data.setdefault("active_lanes", {})[str(user_id)] = lane
     await commit_rooms(bot, data)
     return ClientRoom(user_id=user_id, thread_id=thread_id, lane=lane, title=title)
 
@@ -229,8 +325,9 @@ async def ensure_client_room(
 ) -> ClientRoom:
     lane = lane if lane in LANE_TITLES else "cto"
     uid = int(user["id"])
-    existing = get_room(uid)
+    existing = get_room(uid, lane)
     if existing:
+        await set_active_lane(bot, uid, lane)
         return existing
 
     forum_id = int(os.environ["STAFF_FORUM_CHAT_ID"])
@@ -259,7 +356,8 @@ async def ensure_client_room(
         await bot.send_message(chat_id=forum_id, message_thread_id=thread_id, text=intro)
     except Exception as exc:
         logger.warning("Forum intro message failed uid=%s: %s", uid, exc)
-    logger.info("Created client room uid=%s thread=%s", uid, thread_id)
+    await set_active_lane(bot, uid, lane)
+    logger.info("Created client room uid=%s lane=%s thread=%s", uid, lane, thread_id)
     return room
 
 
@@ -275,11 +373,13 @@ def bot_deeplink(username: str, user_id: int) -> str:
 
 
 def client_channel_welcome_html(room: ClientRoom) -> str:
+    lane_title = html.escape(LANE_TITLES.get(room.lane, room.lane))
     return (
         "<b>Ваш персональный канал с руководством СДВ</b>\n\n"
-        "Пишите сюда — сообщения увидят только команда в закрытой рабочей ветке. "
-        "Другие клиенты ваши сообщения не видят.\n\n"
-        f"Направление: {html.escape(LANE_TITLES.get(room.lane, room.lane))}\n\n"
+        f"Сейчас открыт диалог: <b>{lane_title}</b>.\n"
+        "Пишите в этом окне чата с ботом — сообщение попадёт только в закрытую рабочую ветку "
+        "по этому направлению. Другие клиенты ваши сообщения не видят.\n\n"
+        f"{CHAT_INPUT_HINT}\n\n"
         f"{ATTACHMENT_HINT}"
     )
 
@@ -325,8 +425,21 @@ async def api_open_room(bot: Bot, bot_token: str, payload: dict[str, Any]) -> tu
     await _increment_room_opens(bot)
     await notify_client_channel_ready(bot, room.user_id, room)
 
-    status = str(load_rooms()["rooms"].get(str(room.user_id), {}).get("status") or "open")
-    return True, "ok", {"botUrl": link, "threadId": room.thread_id, "status": status}
+    data = load_rooms()
+    _normalize_rooms_inplace(data)
+    status = str(
+        (data.get("rooms") or {})
+        .get(_room_key(room.user_id, room.lane), {})
+        .get("status")
+        or "open"
+    )
+    return True, "ok", {
+        "botUrl": link,
+        "threadId": room.thread_id,
+        "status": status,
+        "lane": room.lane,
+        "laneTitle": LANE_TITLES.get(room.lane, room.lane),
+    }
 
 
 def format_client_message(message: Message) -> str:
@@ -342,11 +455,12 @@ async def relay_client_message(bot: Bot, message: Message) -> bool:
     if message.text and message.text.startswith("/"):
         return False
 
-    room = get_room(message.from_user.id)
+    lane = get_active_lane(message.from_user.id)
+    room = get_room(message.from_user.id, lane)
     if not room:
         await message.answer(
-            "Сначала откройте «Прямая связь с руководством» в приложении СДВ — "
-            "там создаётся ваш персональный канал."
+            "Сначала откройте «Прямая связь с руководством» в приложении СДВ и выберите "
+            "<b>техдиректора</b> или <b>гендиректора</b> — для каждого направления свой канал."
         )
         return True
 
@@ -370,12 +484,15 @@ async def relay_client_message(bot: Bot, message: Message) -> bool:
             text=f"<i>↑ от {html.escape(message.from_user.full_name)}</i>",
         )
 
+    lane_label = LANE_TITLES.get(room.lane, room.lane)
     await message.answer(
-        "🟡 <b>Статус:</b> сообщение передано руководству. Ожидайте ответ в этом чате."
+        "🟡 <b>Статус:</b> сообщение передано руководству "
+        f"(<b>{html.escape(lane_label)}</b>). Ожидайте ответ в этом чате."
     )
     await _patch_room(
         bot,
         message.from_user.id,
+        lane=room.lane,
         status="awaiting_staff",
         last_client_at=_now_iso(),
     )
@@ -405,9 +522,11 @@ async def _deliver_staff_reply_to_client(bot: Bot, message: Message, user_id: in
         except Exception as exc:
             logger.warning("copy to client failed: %s", exc)
 
+    room = get_room(user_id)
     await _patch_room(
         bot,
         user_id,
+        lane=room.lane if room else None,
         status="staff_replied",
         last_staff_at=_now_iso(),
     )
@@ -432,12 +551,20 @@ async def relay_staff_reply(bot: Bot, message: Message) -> bool:
     return True
 
 
-async def welcome_personal_chat(bot: Bot, message: Message, user_id: int) -> None:
-    room = get_room(user_id)
+async def welcome_personal_chat(
+    bot: Bot,
+    message: Message,
+    user_id: int,
+    *,
+    lane: str | None = None,
+) -> None:
+    if lane in LANE_TITLES:
+        await set_active_lane(bot, user_id, lane)
+    room = get_room(user_id, lane)
     if not room:
         await message.answer(
             "Персональный канал ещё не создан. "
-            "Откройте Mini App → «О СДВ» → «Прямая связь с руководством»."
+            "Откройте Mini App → «Прямая связь с руководством» и выберите нужного руководителя."
         )
         return
     await message.answer(client_channel_welcome_html(room))
@@ -446,3 +573,6 @@ async def welcome_personal_chat(bot: Bot, message: Message, user_id: int) -> Non
 async def bootstrap_rooms_store(bot: Bot) -> None:
     """Вызывается из on_startup бота."""
     await restore_from_pinned_on_startup(bot)
+    data = load_rooms()
+    if _normalize_rooms_inplace(data):
+        await commit_rooms(bot, data)
