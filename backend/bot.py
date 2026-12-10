@@ -222,6 +222,7 @@ def create_http_app(bot: Bot) -> web.Application:
         return web.json_response(
             {
                 "status": "ok",
+                "build": "ceo-cto-lanes-2026-12-10",
                 "recipients": len(RECIPIENT_IDS),
                 **get_runtime_stats(),
             }
